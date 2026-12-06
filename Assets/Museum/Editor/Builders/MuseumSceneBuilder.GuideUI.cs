@@ -16,6 +16,8 @@ namespace VirtualMuseum.EditorTools
     {
         public static readonly Vector3 GuideHome = new Vector3(1.5f, 0f, -4.7f);
         public const float GuideHoverHeight = 1.3f;
+        const string VoiceIdleStatus = "X (лівий контролер) або V — голос  •  T — команда текстом  •  1–7, 0 — дії пульта";
+        static TMP_Text _voiceStatusText;
 
         // ------------------------------------------------------------------ info panel
 
@@ -73,13 +75,16 @@ namespace VirtualMuseum.EditorTools
             panel.bodyText.fontSizeMax = 27f;
             panel.bodyText.lineSpacing = 4f;
 
-            panel.moreButton = UIFactory.Button("MoreButton", card.transform, "Детальніше", 28f, out var moreLabel);
-            UIFactory.Place((RectTransform)panel.moreButton.transform, 28f, 556f, 300f, 60f);
+            // 4 кнопки по 221 px з проміжком 20 px на ширині 944 px
+            panel.moreButton = UIFactory.Button("MoreButton", card.transform, "Детальніше", 26f, out var moreLabel);
+            UIFactory.Place((RectTransform)panel.moreButton.transform, 28f, 556f, 221f, 60f);
             panel.moreButtonLabel = moreLabel;
-            panel.guideButton = UIFactory.Button("GuideButton", card.transform, "Розповідь гіда", 28f, out _, new Color(0.13f, 0.32f, 0.42f, 1f));
-            UIFactory.Place((RectTransform)panel.guideButton.transform, 350f, 556f, 300f, 60f);
-            panel.closeButton = UIFactory.Button("CloseButton", card.transform, "Закрити", 28f, out _, new Color(0.38f, 0.14f, 0.14f, 1f));
-            UIFactory.Place((RectTransform)panel.closeButton.transform, 672f, 556f, 300f, 60f);
+            panel.guideButton = UIFactory.Button("GuideButton", card.transform, "Розповідь гіда", 26f, out _, new Color(0.13f, 0.32f, 0.42f, 1f));
+            UIFactory.Place((RectTransform)panel.guideButton.transform, 269f, 556f, 221f, 60f);
+            panel.teleportButton = UIFactory.Button("TeleportButton", card.transform, "Перейти", 26f, out _, new Color(0.14f, 0.36f, 0.2f, 1f));
+            UIFactory.Place((RectTransform)panel.teleportButton.transform, 510f, 556f, 221f, 60f);
+            panel.closeButton = UIFactory.Button("CloseButton", card.transform, "Закрити", 26f, out _, new Color(0.38f, 0.14f, 0.14f, 1f));
+            UIFactory.Place((RectTransform)panel.closeButton.transform, 751f, 556f, 221f, 60f);
 
             PrefabUtility.SaveAsPrefabAssetAndConnect(root, PrefabDir + "/ExhibitInfoPanel.prefab", InteractionMode.AutomatedAction);
         }
@@ -264,9 +269,10 @@ namespace VirtualMuseum.EditorTools
             UIFactory.Place(helpHeader.rectTransform, 790f, 250f, 640f, 50f);
             var help = UIFactory.Text("Help", bg.transform,
                 "• <b>Промінь + курок</b> — вибрати експонат і відкрити опис\n" +
-                "• <b>Телепорт</b> — стік уперед, наведіть дугу на підлогу або кільце біля експоната\n" +
+                "• <b>Телепорт</b> — стік уперед, наведіть дугу на підлогу або кільце біля експоната; або кнопка «Перейти» на панелі\n" +
                 "• <b>Робо-гід</b> підлетить і розповість про вибраний експонат\n" +
                 "• <b>Меч, щит і спис</b> можна взяти в руки — вони повернуться на місце\n" +
+                "• <b>Голос</b>: кнопка X лівого контролера, далі — «Покажи Мону Лізу», «Далі», «Допомога»\n" +
                 "• Пульт гіда праворуч від вас демонструє його анімації", 27f, UIFactory.MutedText);
             UIFactory.Place(help.rectTransform, 790f, 306f, 650f, 420f);
             help.enableAutoSizing = true;
@@ -303,8 +309,11 @@ namespace VirtualMuseum.EditorTools
                 int col = i % 2, row = i / 2;
                 var color = i == 7 ? new Color(0.38f, 0.14f, 0.14f, 1f) : i == 5 ? new Color(0.13f, 0.32f, 0.42f, 1f) : UIFactory.ButtonColor;
                 buttons[i] = UIFactory.Button("Button_" + i, pbg.transform, labels[i], 28f, out _, color);
-                UIFactory.Place((RectTransform)buttons[i].transform, 30f + col * 380f, 120f + row * 98f, 360f, 80f);
+                UIFactory.Place((RectTransform)buttons[i].transform, 30f + col * 380f, 112f + row * 86f, 360f, 72f);
             }
+            // голосова команда - на всю ширину під сіткою кнопок
+            cp.voiceButton = UIFactory.Button("Button_Voice", pbg.transform, "Голосова команда (X / V)", 28f, out _, new Color(0.14f, 0.36f, 0.2f, 1f));
+            UIFactory.Place((RectTransform)cp.voiceButton.transform, 30f, 456f, 740f, 72f);
             cp.greetButton = buttons[0];
             cp.talkButton = buttons[1];
             cp.listenButton = buttons[2];
@@ -313,8 +322,12 @@ namespace VirtualMuseum.EditorTools
             cp.tourButton = buttons[5];
             cp.homeButton = buttons[6];
             cp.stopButton = buttons[7];
-            var foot = UIFactory.Text("Footer", pbg.transform, "Клавіатура: 1–7, 0 — ті самі дії", 18f, UIFactory.MutedText, TextAlignmentOptions.Top);
-            UIFactory.Place(foot.rectTransform, 20f, 530f, 760f, 30f);
+            var foot = UIFactory.Text("Footer", pbg.transform, VoiceIdleStatus, 18f, UIFactory.MutedText, TextAlignmentOptions.Top);
+            UIFactory.Place(foot.rectTransform, 20f, 538f, 760f, 34f);
+            foot.enableAutoSizing = true;
+            foot.fontSizeMin = 14f;
+            foot.fontSizeMax = 20f;
+            _voiceStatusText = foot;
         }
 
         static void HallSign(Transform ui, string name, Vector3 pos, string title, string subtitle)

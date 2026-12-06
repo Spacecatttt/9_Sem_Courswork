@@ -112,3 +112,7 @@ InitTestScene*.unity*
 
 # Auto-generated cache in Assets folder
 /[Aa]ssets/[Ss]ceneDependencyCache*
+
+# Whisper model for offline Ukrainian voice commands (~180 MB): Virtual Museum -> Download Whisper Model
+/[Aa]ssets/StreamingAssets/Whisper/
+/[Aa]ssets/StreamingAssets/Whisper.meta
