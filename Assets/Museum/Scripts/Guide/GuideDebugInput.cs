@@ -20,6 +20,8 @@ namespace VirtualMuseum
         {
             var kb = Keyboard.current;
             if (kb == null) return;
+            var voice = Voice.VoiceCommandController.Instance;
+            if (voice && voice.IsTextInputOpen) return;
             var g = guide ? guide : MuseumGuide.Instance;
             if (!g) return;
 

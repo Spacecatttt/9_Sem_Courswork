@@ -18,6 +18,7 @@ namespace VirtualMuseum
         public Button tourButton;
         public Button homeButton;
         public Button stopButton;
+        public Button voiceButton;
 
         [TextArea(2, 5)]
         public string talkDemoText = "Наш музей має дві зали: Залу мистецтва з живописом і скульптурою та Лицарську залу зі зброєю й обладунками.";
@@ -34,6 +35,12 @@ namespace VirtualMuseum
             Bind(tourButton, NextExhibit);
             Bind(homeButton, () => G.GoHome());
             Bind(stopButton, () => G.StopAll());
+            if (voiceButton)
+                voiceButton.onClick.AddListener(() =>
+                {
+                    var voice = Voice.VoiceCommandController.Instance;
+                    if (voice) voice.ToggleListening();
+                });
         }
 
         MuseumGuide G => guide ? guide : MuseumGuide.Instance;

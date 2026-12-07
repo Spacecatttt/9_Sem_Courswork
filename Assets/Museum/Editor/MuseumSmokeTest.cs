@@ -27,6 +27,8 @@ namespace VirtualMuseum.EditorTests
         static int _fails;
         static Exhibit _target;
         static float _stepStart;
+        static System.Threading.Tasks.Task<Whisper.WhisperResult> _whisperTask;
+        static float _whisperStart, _whisperTime = -1f;
 
         static MuseumSmokeTest()
         {
@@ -76,6 +78,8 @@ namespace VirtualMuseum.EditorTests
             var guide = MuseumGuide.Instance;
             var reg = MuseumRegistry.Instance;
             var panel = ExhibitInfoPanel.Instance;
+
+            if (_whisperTask != null && _whisperTask.IsCompleted && _whisperTime < 0f) _whisperTime = t - _whisperStart;
 
             switch (_step)
             {
@@ -154,11 +158,138 @@ namespace VirtualMuseum.EditorTests
                         bool ok = guide.agent.CalculatePath(hit.position, path) && path.status == NavMeshPathStatus.PathComplete;
                         Check(ok, $"Шлях гіда до «{e.data.title}» існує");
                     }
+                    Next(t);
+                    break;
+
+                // ---------------- голосові команди (Whisper + парсер)
+                case 8:
+                {
+                    var voice = Voice.VoiceCommandController.Instance;
+                    if (!voice)
+                    {
+                        Check(false, "VoiceCommandController присутній у сцені");
+                        Finish();
+                        break;
+                    }
+                    if (voice.whisper.IsLoading && t - _stepStart < 20f) break; // чекаємо на модель
+                    Check(voice.whisper && voice.microphone, "Голосовий контролер має WhisperManager і MicrophoneRecord");
+                    Check(voice.whisper.language == "uk", $"Мова розпізнавання — українська (={voice.whisper.language})");
+                    bool modelFile = File.Exists(Voice.WhisperSpeechRecognizer.ModelFullPath(voice.whisper));
+                    if (modelFile)
+                    {
+                        Check(voice.whisper.IsLoaded, $"Модель Whisper завантажено ({voice.whisper.ModelPath})");
+                        // прогін моделі на 1.5 с тиші: перевіряє, що нативна бібліотека й модель працюють
+                        if (voice.whisper.IsLoaded)
+                        {
+                            _whisperStart = t;
+                            _whisperTask = voice.whisper.GetTextAsync(new float[24000], 16000, 1);
+                        }
+                    }
+                    else Log.Add("INFO  Модель Whisper не завантажено — розпізнавання з мікрофона пропущено");
+                    voice.Submit("Покажи Мону Лізу");
+                    Next(t);
+                    break;
+                }
+
+                case 9 when t - _stepStart > 1.0f:
+                {
+                    var voice = Voice.VoiceCommandController.Instance;
+                    var mona = reg.FindById("mona_lisa");
+                    Check(voice.LastCommand.intent == Voice.VoiceIntent.ShowExhibit, $"«Покажи Мону Лізу» → {voice.LastCommand}");
+                    Check(Exhibit.Current == mona && panel.IsVisible && panel.Current == mona, "Голосова команда відкриває панель «Мони Лізи»");
+                    Check(guide.PresentedExhibit == mona && guide.State == GuideState.Moving, $"Гід летить до «Мони Лізи» (стан={guide.State})");
+                    voice.Submit("Стоп!");
+                    Next(t);
+                    break;
+                }
+
+                case 10 when t - _stepStart > 0.5f:
+                {
+                    var voice = Voice.VoiceCommandController.Instance;
+                    Check(guide.State == GuideState.Idle, $"«Стоп!» зупиняє гіда (стан={guide.State})");
+                    voice.Submit("Наступний експонат");
+                    Next(t);
+                    break;
+                }
+
+                case 11 when t - _stepStart > 0.5f:
+                {
+                    var voice = Voice.VoiceCommandController.Instance;
+                    int iMona = reg.exhibits.IndexOf(reg.FindById("mona_lisa"));
+                    var expected = reg.exhibits[(iMona + 1) % reg.Count];
+                    Check(Exhibit.Current == expected, $"«Наступний експонат» → «{Exhibit.Current?.data.title}»");
+                    voice.Submit("Закрий панель");
+                    Next(t);
+                    break;
+                }
+
+                case 12 when t - _stepStart > 0.6f:
+                {
+                    var voice = Voice.VoiceCommandController.Instance;
+                    Check(!panel.IsVisible && Exhibit.Current == null, "«Закрий панель» закриває інформаційну панель");
+                    voice.Submit("Банановий суп");
+                    Next(t);
+                    break;
+                }
+
+                case 13 when t - _stepStart > 0.6f:
+                    Check(guide.State == GuideState.Confused, $"Незрозуміла фраза → гід перепитує (стан={guide.State})");
+                    // кнопка «Перейти» на панелі експоната
+                    _target = reg.FindById("starry_night");
+                    _target.Select();
+                    Check(panel.teleportButton && panel.teleportButton.interactable, "На панелі є активна кнопка «Перейти»");
+                    if (panel.teleportButton) panel.teleportButton.onClick.Invoke();
+                    Next(t);
+                    break;
+
+                case 14 when t - _stepStart > 0.8f:
+                {
+                    var cam = Camera.main.transform;
+                    float d = Flat(cam.position - _target.viewPoint.position);
+                    Vector3 toExhibit = _target.FocusPosition - cam.position;
+                    toExhibit.y = 0f;
+                    var fwd = cam.forward;
+                    fwd.y = 0f;
+                    float angle = Vector3.Angle(fwd, toExhibit);
+                    Check(d < 0.3f, $"Кнопка «Перейти» переміщує користувача до точки огляду (відстань {d:0.00} м)");
+                    Check(angle < 15f, $"Після переміщення користувач дивиться на експонат (кут {angle:0} °)");
+                    Check(panel.IsVisible && Flat(panel.transform.position - cam.position) < 2f, "Панель лишається перед користувачем після переміщення");
+                    SnapShot("smoke_teleport", cam.position, _target.FocusPosition);
+                    SnapShot("smoke_teleport_panel", cam.position, panel.transform.position);
+                    _target.Deselect();
+                    Voice.VoiceCommandController.Instance.Submit("Перейди до щита");
+                    Next(t);
+                    break;
+                }
+
+                case 15 when t - _stepStart > 0.8f:
+                {
+                    var shield = reg.FindById("knight_shield");
+                    float d = Flat(Camera.main.transform.position - shield.viewPoint.position);
+                    Check(Exhibit.Current == shield && d < 0.3f, $"«Перейди до щита» → користувач біля щита (відстань {d:0.00} м)");
+                    Next(t);
+                    break;
+                }
+
+                case 16:
+                    if (_whisperTask != null && !_whisperTask.IsCompleted && t - _stepStart < 30f) break;
+                    if (_whisperTask != null)
+                    {
+                        bool done = _whisperTask.IsCompleted && !_whisperTask.IsFaulted && _whisperTask.Result != null;
+                        string heard = done ? _whisperTask.Result.Result?.Trim() : null;
+                        Check(done, $"Whisper обробляє 1,5 с аудіо за {_whisperTime:0.0} с (сирий результат на тиші: «{heard}»)");
+                        if (done)
+                        {
+                            var voice = Voice.VoiceCommandController.Instance;
+                            Check(string.IsNullOrEmpty(heard) || Voice.WhisperSpeechRecognizer.IsHallucination(heard, voice.whisper.initialPrompt),
+                                "Результат на тиші відфільтровано як галюцинацію");
+                        }
+                    }
                     Finish();
                     break;
             }
 
-            if (t > 70f && _step < 8)
+            if (t > 140f && _step < 17)
             {
                 Check(false, $"Тайм-аут на кроці {_step}");
                 Finish();
