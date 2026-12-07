@@ -39,4 +39,4 @@ MonoBehaviour:
   - "\u043C\u043E\u0440\u0435"
   - ninth wave
   previewImage: {fileID: 2800000, guid: 5b5abde46955e1c4e8974a4fe4cc33f0, type: 3}
-  narrationClip: {fileID: 0}
+  narrationClip: {fileID: 8300000, guid: f5d951fca0ea01c40813c64c3203935b, type: 3}

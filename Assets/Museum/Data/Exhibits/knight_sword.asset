@@ -37,4 +37,4 @@ MonoBehaviour:
   - "\u043A\u043B\u0438\u043D\u043E\u043A"
   - sword
   previewImage: {fileID: 2800000, guid: 1d18865299cc13744b533d0c2ddfa741, type: 3}
-  narrationClip: {fileID: 0}
+  narrationClip: {fileID: 8300000, guid: 4067efbb0f8a6394db14e6b1d98f2818, type: 3}

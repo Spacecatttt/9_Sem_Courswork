@@ -11,6 +11,7 @@ namespace VirtualMuseum
         public MuseumGuide guide;
         public Button greetButton;
         public Button talkButton;
+        public AudioClip talkClip;
         public Button listenButton;
         public Button pointButton;
         public Button confusedButton;
@@ -26,7 +27,7 @@ namespace VirtualMuseum
         void Awake()
         {
             Bind(greetButton, () => G.Greet());
-            Bind(talkButton, () => G.Say(talkDemoText));
+            Bind(talkButton, () => G.Say(talkDemoText, talkClip));
             Bind(listenButton, () => G.SetListening(G.State != GuideState.Listening));
             Bind(pointButton, () => G.PointAtNearest());
             Bind(confusedButton, () => G.ShowConfused());

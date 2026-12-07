@@ -111,6 +111,8 @@ namespace VirtualMuseum.EditorTools
             xr.transform.SetPositionAndRotation(StartPosition, Quaternion.identity);
             var mod = xr.AddComponent<NavMeshModifier>();
             mod.ignoreFromBuild = true;
+            var xrOrigin = xr.GetComponentInChildren<Unity.XR.CoreUtils.XROrigin>(true);
+            if (xrOrigin) xrOrigin.gameObject.AddComponent<HeadCollisionGuard>();
 
             var cam = xr.GetComponentInChildren<Camera>(true);
             if (cam)

@@ -1,3 +1,4 @@
+
 using System;
 using System.Collections;
 using UnityEngine;
@@ -18,11 +19,6 @@ namespace VirtualMuseum
         Confused
     }
 
-    /// <summary>
-    /// Анімований 3D-помічник — віртуальний екскурсовод.
-    /// Керує анімаціями (Animator), переміщенням (NavMeshAgent), репліками, звуком та світловою індикацією стану.
-    /// Публічний API (Say / PresentExhibit / SetListening / ShowConfused / StopAll) використовуватиметься голосовим асистентом.
-    /// </summary>
     [RequireComponent(typeof(NavMeshAgent))]
     public class MuseumGuide : MonoBehaviour
     {
@@ -50,6 +46,7 @@ namespace VirtualMuseum
         public AudioClip greetClip;
         public AudioClip pointClip;
         public AudioClip listenClip;
+        public AudioClip helpClip;
         public AudioClip confusedClip;
         public AudioClip[] chirpClips;
 
@@ -58,18 +55,30 @@ namespace VirtualMuseum
         public bool greetOnStart = true;
         public float greetDelay = 1.5f;
         public bool presentOnExhibitSelected = true;
+
         [Tooltip("Кут, на який гід відвертається від експоната, щоб вказати на нього правою рукою")]
         public float pointYawOffset = 32f;
+
         public float turnSpeed = 4f;
         public float arriveTimeout = 15f;
 
+        [Tooltip("Радіус гіда для перевірки перешкод у запасному режимі руху, м")]
+        public float obstacleRadius = 0.45f;
+
         [Header("Репліки")]
-        [TextArea(2, 6)] public string greetingText =
+        [TextArea(2, 6)]
+        public string greetingText =
             "Вітаю у віртуальному музеї! Я — Робо-гід. Виберіть будь-який експонат променем контролера, і я про нього розповім.";
-        [TextArea(2, 6)] public string helpText =
+
+        [TextArea(2, 6)]
+        public string helpText =
             "Наведіть промінь на експонат і натисніть курок, щоб дізнатися про нього більше. Ліворуч — Зала мистецтва, праворуч — Лицарська зала.";
-        [TextArea(1, 3)] public string listeningText = "Слухаю вас…";
-        [TextArea(1, 3)] public string confusedText = "Вибачте, я не зрозумів запит. Спробуйте сформулювати інакше.";
+
+        [TextArea(1, 3)]
+        public string listeningText = "Слухаю вас…";
+
+        [TextArea(1, 3)]
+        public string confusedText = "Вибачте, я не зрозумів запит. Спробуйте сформулювати інакше.";
 
         [Header("Кольори індикатора")]
         public Color idleColor = new Color(0.25f, 0.8f, 1f);
@@ -81,6 +90,7 @@ namespace VirtualMuseum
 
         public GuideState State { get; private set; } = GuideState.Idle;
         public Exhibit PresentedExhibit { get; private set; }
+
         public event Action<GuideState> StateChanged;
 
         Coroutine _routine;
@@ -89,14 +99,20 @@ namespace VirtualMuseum
         float _lookYawOffset;
         Color _lightColor;
         float _lightFlicker;
-        float _nextChirp;
         MaterialPropertyBlock _mpb;
         bool _useAgent;
+
+        // Контроль поточної голосової репліки
+        string _activeSpeechText;
+        bool _speechInProgress;
 
         void Awake()
         {
             Instance = this;
-            if (!agent) agent = GetComponent<NavMeshAgent>();
+
+            if (!agent)
+                agent = GetComponent<NavMeshAgent>();
+
             _mpb = new MaterialPropertyBlock();
             _lightColor = idleColor;
         }
@@ -104,7 +120,7 @@ namespace VirtualMuseum
         void OnEnable()
         {
             Exhibit.AnySelected += OnExhibitSelected;
-            if (bubble) bubble.CharactersRevealed += OnCharactersRevealed;
+
             if (interactable)
             {
                 interactable.selectEntered.AddListener(OnGuideSelected);
@@ -115,61 +131,112 @@ namespace VirtualMuseum
         void OnDisable()
         {
             Exhibit.AnySelected -= OnExhibitSelected;
-            if (bubble) bubble.CharactersRevealed -= OnCharactersRevealed;
+
             if (interactable)
             {
                 interactable.selectEntered.RemoveListener(OnGuideSelected);
                 interactable.hoverEntered.RemoveListener(OnGuideHovered);
             }
+
+            StopRoutine();
         }
 
         void OnDestroy()
         {
-            if (Instance == this) Instance = null;
+            if (Instance == this)
+                Instance = null;
         }
 
         void Start()
         {
-            // NavMeshSurface міг увімкнутися пізніше за агента - «садимо» агента на сітку явно
             if (agent && agent.isActiveAndEnabled && !agent.isOnNavMesh &&
                 NavMesh.SamplePosition(transform.position, out var hit, 3f, NavMesh.AllAreas))
+            {
                 agent.Warp(hit.position);
+            }
+
             _useAgent = agent && agent.isActiveAndEnabled && agent.isOnNavMesh;
+
             if (agent)
             {
                 agent.updateRotation = false;
-                if (!_useAgent) agent.enabled = false;
+
+                if (!_useAgent)
+                    agent.enabled = false;
             }
-            if (greetOnStart) Run(GreetRoutine(greetingText, greetDelay));
+
+            if (greetOnStart)
+            {
+                RunSpeech(
+                    greetingText,
+                    GreetRoutine(greetingText, greetDelay, greetClip)
+                );
+            }
         }
 
-        // ------------------------------------------------------------------ Public API
+        // ------------------------------------------------------------------
+        // Public API
+        // ------------------------------------------------------------------
 
-        /// <summary>Привітатися з користувачем (анімація помаху рукою + репліка).</summary>
-        public void Greet() => Run(GreetRoutine(greetingText, 0f));
+        public void Greet()
+        {
+            RunSpeech(
+                greetingText,
+                GreetRoutine(greetingText, 0f, greetClip)
+            );
+        }
 
-        /// <summary>Показати підказку щодо користування системою.</summary>
-        public void ShowHelp() => Run(GreetRoutine(helpText, 0f));
+        public void ShowHelp()
+        {
+            RunSpeech(
+                helpText,
+                SpeechRoutine(helpText, true, helpClip)
+            );
+        }
 
-        /// <summary>Промовити довільний текст (анімація розмови).</summary>
-        public void Say(string text) => Run(TalkRoutine(text, true));
+        public void Say(string text, AudioClip customClip = null)
+        {
+            if (string.IsNullOrEmpty(text))
+                return;
 
-        /// <summary>Підлетіти до експоната, вказати на нього та розповісти.</summary>
+            RunSpeech(
+                text,
+                SpeechRoutine(text, true, customClip)
+            );
+        }
+
         public void PresentExhibit(Exhibit exhibit)
         {
-            if (!exhibit) return;
+            if (!exhibit)
+                return;
+
             Run(PresentRoutine(exhibit, true));
         }
 
-        /// <summary>Розповісти про експонат (без перельоту, якщо гід уже поруч).</summary>
         public void Narrate(Exhibit exhibit)
         {
-            if (!exhibit) return;
-            bool near = exhibit.guidePoint && HorizontalDistance(transform.position, exhibit.guidePoint.position) < 1.2f;
-            Run(near ? NarrateRoutine(exhibit) : PresentRoutine(exhibit, true));
+            if (!exhibit)
+                return;
+
+            bool near = exhibit.guidePoint &&
+                HorizontalDistance(transform.position, exhibit.guidePoint.position) < 1.2f;
+
+            if (near)
+            {
+                var d = exhibit.data;
+
+                string text = string.IsNullOrEmpty(d.guideNarration)
+                    ? d.shortDescription
+                    : d.guideNarration;
+
+                RunSpeech(text, NarrateRoutine(exhibit));
+            }
+            else
+            {
+                PresentExhibit(exhibit);
+            }
         }
 
-        /// <summary>Режим прослуховування голосового запиту.</summary>
         public void SetListening(bool listening)
         {
             if (listening)
@@ -177,61 +244,95 @@ namespace VirtualMuseum
                 StopRoutine();
                 ResetAnimatorFlags();
                 StopMoving();
+
                 animator.SetBool(ListeningId, true);
+
                 LookAtUser();
                 Play(listenClip, 0.8f);
-                if (bubble) bubble.Show(listeningText, -1f);
+
+                if (bubble)
+                    bubble.Show(listeningText, -1f);
+
                 SetState(GuideState.Listening);
             }
             else if (State == GuideState.Listening)
             {
                 animator.SetBool(ListeningId, false);
-                if (bubble) bubble.Hide();
+
+                if (bubble)
+                    bubble.Hide();
+
                 SetState(GuideState.Idle);
             }
         }
 
-        /// <summary>Реакція на нерозпізнаний / некоректний запит.</summary>
-        public void ShowConfused(string message = null) => Run(ConfusedRoutine(string.IsNullOrEmpty(message) ? confusedText : message));
+        public void ShowConfused(string message = null)
+        {
+            Run(ConfusedRoutine(
+                string.IsNullOrEmpty(message) ? confusedText : message
+            ));
+        }
 
-        /// <summary>Повернутися на початкову позицію (у лобі).</summary>
-        public void GoHome() => Run(GoHomeRoutine());
+        public void GoHome()
+        {
+            Run(GoHomeRoutine());
+        }
 
-        /// <summary>Скасувати поточну дію гіда.</summary>
         public void StopAll()
         {
             StopRoutine();
             ResetAnimatorFlags();
             StopMoving();
-            if (bubble) bubble.Hide();
+
+            if (bubble)
+                bubble.Hide();
+
             PresentedExhibit = null;
             SetState(GuideState.Idle);
         }
 
-        /// <summary>Демонстрація анімації вказівки на найближчий експонат.</summary>
         public void PointAtNearest()
         {
             var reg = MuseumRegistry.Instance;
+
             Exhibit best = null;
             float bestD = float.MaxValue;
+
             if (reg)
             {
                 foreach (var e in reg.exhibits)
                 {
-                    if (!e) continue;
+                    if (!e)
+                        continue;
+
                     float d = Vector3.Distance(e.FocusPosition, transform.position);
-                    if (d < bestD) { bestD = d; best = e; }
+
+                    if (d < bestD)
+                    {
+                        bestD = d;
+                        best = e;
+                    }
                 }
             }
-            Run(PointRoutine(best ? best.FocusPosition : transform.position + transform.forward * 3f, best));
+
+            Run(PointRoutine(
+                best ? best.FocusPosition : transform.position + transform.forward * 3f,
+                best
+            ));
         }
 
-        // ------------------------------------------------------------------ Event handlers
+        // ------------------------------------------------------------------
+        // Event handlers
+        // ------------------------------------------------------------------
 
         void OnExhibitSelected(Exhibit exhibit)
         {
-            if (!presentOnExhibitSelected || State == GuideState.Listening) return;
-            if (exhibit == PresentedExhibit && State != GuideState.Idle) return;
+            if (!presentOnExhibitSelected || State == GuideState.Listening)
+                return;
+
+            if (exhibit == PresentedExhibit && State != GuideState.Idle)
+                return;
+
             PresentExhibit(exhibit);
         }
 
@@ -244,102 +345,174 @@ namespace VirtualMuseum
         void OnGuideHovered(HoverEnterEventArgs args)
         {
             FeedbackAudio.Hover(transform.position);
+
             _lightFlicker = 1f;
-            if (State == GuideState.Idle) LookAtUser();
+
+            if (State == GuideState.Idle)
+                LookAtUser();
         }
 
-        void OnCharactersRevealed(int count)
-        {
-            if (Time.time < _nextChirp || chirpClips == null || chirpClips.Length == 0) return;
-            if (State != GuideState.Talking && State != GuideState.Greeting && State != GuideState.Pointing) return;
-            Play(chirpClips[UnityEngine.Random.Range(0, chirpClips.Length)], 0.45f, UnityEngine.Random.Range(0.92f, 1.12f));
-            _nextChirp = Time.time + UnityEngine.Random.Range(0.28f, 0.55f);
-            _lightFlicker = 1f;
-        }
+        // ------------------------------------------------------------------
+        // Routines
+        // ------------------------------------------------------------------
 
-        // ------------------------------------------------------------------ Routines
-
-        IEnumerator GreetRoutine(string text, float delay)
+        IEnumerator GreetRoutine(string text, float delay, AudioClip clip)
         {
-            if (delay > 0f) yield return new WaitForSeconds(delay);
+            if (delay > 0f)
+                yield return new WaitForSeconds(delay);
+
             ResetAnimatorFlags();
             LookAtUser();
+
             SetState(GuideState.Greeting);
             animator.SetTrigger(WaveId);
-            Play(greetClip, 0.9f);
-            float total = bubble ? bubble.Show(text, 3f) : 3f;
-            yield return new WaitForSeconds(2.2f);
+
+            float clipLength = clip ? clip.length : 3f;
+
+            PlayVoice(clip, 0.9f);
+
+            if (bubble)
+                bubble.Show(text, clipLength);
+
+            yield return new WaitForSeconds(Mathf.Min(1.2f, clipLength * 0.4f));
+
             animator.SetBool(TalkingId, true);
             SetState(GuideState.Talking);
-            yield return new WaitForSeconds(Mathf.Max(0.5f, total - 2.2f - 2.5f));
+
+            yield return new WaitForSeconds(Mathf.Max(0.5f, clipLength - 1.2f));
+
             animator.SetBool(TalkingId, false);
             SetState(GuideState.Idle);
+
+            FinishSpeech();
             _routine = null;
         }
 
-        IEnumerator TalkRoutine(string text, bool lookAtUser)
+        IEnumerator SpeechRoutine(string text, bool lookAtUser, AudioClip clip)
         {
             ResetAnimatorFlags();
-            if (lookAtUser) LookAtUser();
+
+            if (lookAtUser)
+                LookAtUser();
+
+            float clipLength = clip
+                ? clip.length
+                : Mathf.Max(2f, text.Length / 25f);
+
             animator.SetBool(TalkingId, true);
             SetState(GuideState.Talking);
-            float total = bubble ? bubble.Show(text, 3f) : text.Length / 30f;
-            yield return new WaitForSeconds(Mathf.Max(1f, total - 2.5f));
+
+            if (clip)
+                PlayVoice(clip, 1f);
+
+            if (bubble)
+                bubble.Show(text, clipLength);
+
+            yield return new WaitForSeconds(clipLength);
+
             animator.SetBool(TalkingId, false);
             SetState(GuideState.Idle);
+
+            FinishSpeech();
             _routine = null;
         }
 
         IEnumerator PresentRoutine(Exhibit exhibit, bool narrate)
         {
             PresentedExhibit = exhibit;
+
             ResetAnimatorFlags();
-            if (bubble) bubble.Hide();
-            Vector3 target = exhibit.guidePoint ? exhibit.guidePoint.position : exhibit.FocusPosition;
+
+            if (bubble)
+                bubble.Hide();
+
+            Vector3 target = exhibit.guidePoint
+                ? exhibit.guidePoint.position
+                : exhibit.FocusPosition;
+
             yield return MoveTo(target);
+
             yield return PointRoutineInner(exhibit.FocusPosition, exhibit);
-            if (narrate) yield return NarrateRoutineInner(exhibit);
+
+            if (narrate)
+                yield return NarrateRoutineInner(exhibit);
+
             _routine = null;
         }
 
         IEnumerator NarrateRoutine(Exhibit exhibit)
         {
             PresentedExhibit = exhibit;
+
             yield return NarrateRoutineInner(exhibit);
+
             _routine = null;
         }
 
         IEnumerator NarrateRoutineInner(Exhibit exhibit)
         {
             var d = exhibit.data;
-            string text = string.IsNullOrEmpty(d.guideNarration) ? d.shortDescription : d.guideNarration;
+
+            string text = string.IsNullOrEmpty(d.guideNarration)
+                ? d.shortDescription
+                : d.guideNarration;
+
+            // Реєструємо поточну репліку, щоб повторний виклик
+            // тієї самої репліки не запускав її знову.
+            _activeSpeechText = text;
+            _speechInProgress = true;
+
             LookAtUser();
+
+            float clipLength = d.narrationClip
+                ? d.narrationClip.length
+                : Mathf.Max(3f, text.Length / 25f);
+
             animator.SetBool(TalkingId, true);
             SetState(GuideState.Talking);
-            if (d.narrationClip) Play(d.narrationClip, 1f);
-            float total = bubble ? bubble.Show(text, 3.5f) : 5f;
-            yield return new WaitForSeconds(Mathf.Max(1f, total - 3.5f));
+
+            if (d.narrationClip)
+                PlayVoice(d.narrationClip, 1f);
+
+            if (bubble)
+                bubble.Show(text, clipLength);
+
+            yield return new WaitForSeconds(clipLength);
+
             animator.SetBool(TalkingId, false);
             SetState(GuideState.Idle);
+
+            FinishSpeech();
         }
 
         IEnumerator PointRoutine(Vector3 focus, Exhibit exhibit)
         {
             yield return PointRoutineInner(focus, exhibit);
+
             yield return new WaitForSeconds(0.3f);
+
             LookAtUser();
             SetState(GuideState.Idle);
+
             _routine = null;
         }
 
         IEnumerator PointRoutineInner(Vector3 focus, Exhibit exhibit)
         {
             SetState(GuideState.Pointing);
+
             LookAt(focus, -pointYawOffset);
+
             yield return WaitForFacing(0.8f);
+
             animator.SetTrigger(PointId);
             Play(pointClip, 0.8f);
-            if (bubble && exhibit && exhibit.data) bubble.Show($"Погляньте: «{exhibit.data.title}».", 1.2f);
+
+            if (bubble && exhibit && exhibit.data)
+            {
+                bubble.Show($"Погляньте: «{exhibit.data.title}».", 1.2f);
+            }
+
             yield return new WaitForSeconds(1.9f);
         }
 
@@ -347,11 +520,17 @@ namespace VirtualMuseum
         {
             ResetAnimatorFlags();
             LookAtUser();
+
             SetState(GuideState.Confused);
             animator.SetTrigger(ConfusedId);
+
             Play(confusedClip, 0.9f);
-            if (bubble) bubble.Show(message, 2.5f);
+
+            if (bubble)
+                bubble.Show(message, 2.5f);
+
             yield return new WaitForSeconds(2.7f);
+
             SetState(GuideState.Idle);
             _routine = null;
         }
@@ -359,10 +538,15 @@ namespace VirtualMuseum
         IEnumerator GoHomeRoutine()
         {
             ResetAnimatorFlags();
+
             PresentedExhibit = null;
-            if (homePoint) yield return MoveTo(homePoint.position);
+
+            if (homePoint)
+                yield return MoveTo(homePoint.position);
+
             LookAtUser();
             SetState(GuideState.Idle);
+
             _routine = null;
         }
 
@@ -370,40 +554,116 @@ namespace VirtualMuseum
         {
             SetState(GuideState.Moving);
             _lookTarget = null;
+
             float start = Time.time;
-            if (_useAgent)
+
+            if (EnsureAgent())
             {
                 Vector3 floor = destination;
-                if (NavMesh.SamplePosition(destination, out var hit, 3f, NavMesh.AllAreas)) floor = hit.position;
+
+                if (NavMesh.SamplePosition(destination, out var hit, 3f, NavMesh.AllAreas))
+                    floor = hit.position;
+
                 agent.isStopped = false;
                 agent.SetDestination(floor);
+
                 while (Time.time - start < arriveTimeout)
                 {
-                    if (!agent.pathPending && agent.remainingDistance <= agent.stoppingDistance + 0.05f) break;
+                    if (!agent.pathPending &&
+                        agent.remainingDistance <= agent.stoppingDistance + 0.05f)
+                    {
+                        break;
+                    }
+
                     yield return null;
                 }
+
                 StopMoving();
             }
             else
             {
-                Vector3 target = new Vector3(destination.x, transform.position.y, destination.z);
-                while (Time.time - start < arriveTimeout && HorizontalDistance(transform.position, target) > 0.05f)
+                // Запасний режим (агент недоступний): летимо по кутах шляху NavMesh,
+                // а якщо сітки немає - по прямій, але зупиняємось перед стіною.
+                var waypoints = new System.Collections.Generic.List<Vector3>();
+                var path = new NavMeshPath();
+                if (NavMesh.SamplePosition(transform.position, out var fromHit, 3f, NavMesh.AllAreas) &&
+                    NavMesh.SamplePosition(destination, out var toHit, 3f, NavMesh.AllAreas) &&
+                    NavMesh.CalculatePath(fromHit.position, toHit.position, NavMesh.AllAreas, path) &&
+                    path.status != NavMeshPathStatus.PathInvalid)
                 {
-                    transform.position = Vector3.MoveTowards(transform.position, target, 1.3f * Time.deltaTime);
-                    Vector3 dir = target - transform.position;
-                    dir.y = 0f;
-                    if (dir.sqrMagnitude > 1e-4f)
-                        transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(dir), Time.deltaTime * turnSpeed);
-                    animator.SetBool(FlyingId, true);
-                    yield return null;
+                    for (int i = 1; i < path.corners.Length; i++) waypoints.Add(path.corners[i]);
                 }
+                else
+                {
+                    waypoints.Add(destination);
+                }
+
+                animator.SetBool(FlyingId, true);
+
+                foreach (var wp in waypoints)
+                {
+                    Vector3 target = new Vector3(wp.x, transform.position.y, wp.z);
+
+                    while (
+                        Time.time - start < arriveTimeout &&
+                        HorizontalDistance(transform.position, target) > 0.05f
+                    )
+                    {
+                        Vector3 dir = target - transform.position;
+                        dir.y = 0f;
+                        float step = 1.3f * Time.deltaTime;
+
+                        if (Physics.SphereCast(transform.position, obstacleRadius, dir.normalized, out var wall,
+                                step + obstacleRadius, ~0, QueryTriggerInteraction.Ignore) &&
+                            !wall.collider.transform.IsChildOf(transform))
+                        {
+                            break; // попереду перешкода - далі не летимо
+                        }
+
+                        transform.position = Vector3.MoveTowards(transform.position, target, step);
+
+                        if (dir.sqrMagnitude > 1e-4f)
+                        {
+                            transform.rotation = Quaternion.Slerp(
+                                transform.rotation,
+                                Quaternion.LookRotation(dir),
+                                Time.deltaTime * turnSpeed
+                            );
+                        }
+
+                        yield return null;
+                    }
+                }
+
                 animator.SetBool(FlyingId, false);
             }
+        }
+
+        /// <summary>
+        /// Гарантує, що NavMeshAgent стоїть на навігаційній сітці (сітка могла завантажитися пізніше за гіда).
+        /// </summary>
+        bool EnsureAgent()
+        {
+            if (!agent) return false;
+            if (_useAgent && agent.enabled && agent.isOnNavMesh) return true;
+
+            if (!agent.enabled) agent.enabled = true;
+            if (!agent.isOnNavMesh &&
+                NavMesh.SamplePosition(transform.position, out var hit, 3f, NavMesh.AllAreas))
+            {
+                agent.Warp(hit.position);
+            }
+
+            _useAgent = agent.isOnNavMesh;
+            if (_useAgent) agent.updateRotation = false;
+            else agent.enabled = false;
+            return _useAgent;
         }
 
         IEnumerator WaitForFacing(float maxTime)
         {
             float t = 0f;
+
             while (t < maxTime && FacingError() > 6f)
             {
                 t += Time.deltaTime;
@@ -411,75 +671,141 @@ namespace VirtualMuseum
             }
         }
 
-        // ------------------------------------------------------------------ Update
+        // ------------------------------------------------------------------
+        // Update
+        // ------------------------------------------------------------------
 
         void Update()
         {
             bool moving = false;
+
             if (_useAgent && agent.enabled)
             {
                 moving = agent.hasPath && agent.velocity.sqrMagnitude > 0.02f;
-                animator.SetBool(FlyingId, moving || (agent.hasPath && agent.pathPending));
+
+                animator.SetBool(
+                    FlyingId,
+                    moving || (agent.hasPath && agent.pathPending)
+                );
             }
 
             if (moving)
             {
                 Vector3 v = agent.velocity;
                 v.y = 0f;
+
                 if (v.sqrMagnitude > 1e-4f)
-                    transform.rotation = Quaternion.Slerp(transform.rotation, Quaternion.LookRotation(v.normalized), Time.deltaTime * turnSpeed);
+                {
+                    transform.rotation = Quaternion.Slerp(
+                        transform.rotation,
+                        Quaternion.LookRotation(v.normalized),
+                        Time.deltaTime * turnSpeed
+                    );
+                }
             }
             else if (State != GuideState.Moving)
             {
                 Vector3? look = _lookTarget;
-                if (!look.HasValue) look = UserPosition();
+
+                if (!look.HasValue)
+                    look = UserPosition();
+
                 if (look.HasValue)
                 {
                     Vector3 dir = look.Value - transform.position;
                     dir.y = 0f;
+
                     if (dir.sqrMagnitude > 1e-3f)
                     {
-                        Quaternion q = Quaternion.LookRotation(dir.normalized) * Quaternion.Euler(0f, _lookYawOffset, 0f);
-                        transform.rotation = Quaternion.Slerp(transform.rotation, q, Time.deltaTime * turnSpeed);
+                        Quaternion q =
+                            Quaternion.LookRotation(dir.normalized) *
+                            Quaternion.Euler(0f, _lookYawOffset, 0f);
+
+                        transform.rotation = Quaternion.Slerp(
+                            transform.rotation,
+                            q,
+                            Time.deltaTime * turnSpeed
+                        );
                     }
                 }
             }
 
             UpdateLight();
-            if (hoverHum) hoverHum.pitch = Mathf.Lerp(hoverHum.pitch, moving ? 1.25f : 1f, Time.deltaTime * 2f);
+
+            if (hoverHum)
+            {
+                hoverHum.pitch = Mathf.Lerp(
+                    hoverHum.pitch,
+                    moving ? 1.25f : 1f,
+                    Time.deltaTime * 2f
+                );
+            }
         }
 
         void UpdateLight()
         {
             Color target;
+
             switch (State)
             {
                 case GuideState.Talking:
-                case GuideState.Greeting: target = talkColor; break;
-                case GuideState.Listening: target = listenColor; break;
-                case GuideState.Pointing: target = pointColor; break;
-                case GuideState.Confused: target = confusedColor; break;
-                default: target = idleColor; break;
+                case GuideState.Greeting:
+                    target = talkColor;
+                    break;
+
+                case GuideState.Listening:
+                    target = listenColor;
+                    break;
+
+                case GuideState.Pointing:
+                    target = pointColor;
+                    break;
+
+                case GuideState.Confused:
+                    target = confusedColor;
+                    break;
+
+                default:
+                    target = idleColor;
+                    break;
             }
-            _lightColor = Color.Lerp(_lightColor, target, Time.deltaTime * 6f);
-            _lightFlicker = Mathf.MoveTowards(_lightFlicker, 0f, Time.deltaTime * 4f);
+
+            _lightColor = Color.Lerp(
+                _lightColor,
+                target,
+                Time.deltaTime * 6f
+            );
+
+            _lightFlicker = Mathf.MoveTowards(
+                _lightFlicker,
+                0f,
+                Time.deltaTime * 4f
+            );
 
             float pulse;
-            if (State == GuideState.Listening) pulse = 0.75f + 0.25f * Mathf.Sin(Time.time * 6f);
-            else if (State == GuideState.Confused) pulse = 0.7f + 0.3f * Mathf.Abs(Mathf.Sin(Time.time * 9f));
-            else pulse = 0.85f + 0.15f * Mathf.Sin(Time.time * 2f);
+
+            if (State == GuideState.Listening)
+                pulse = 0.75f + 0.25f * Mathf.Sin(Time.time * 6f);
+            else if (State == GuideState.Confused)
+                pulse = 0.7f + 0.3f * Mathf.Abs(Mathf.Sin(Time.time * 9f));
+            else
+                pulse = 0.85f + 0.15f * Mathf.Sin(Time.time * 2f);
+
             float intensity = emissionIntensity * (pulse + _lightFlicker * 0.8f);
 
             if (lightRenderers != null)
             {
                 foreach (var r in lightRenderers)
                 {
-                    if (!r) continue;
+                    if (!r)
+                        continue;
+
                     r.GetPropertyBlock(_mpb);
                     _mpb.SetColor(EmissionColorId, _lightColor * intensity);
                     r.SetPropertyBlock(_mpb);
                 }
             }
+
             if (lensLight)
             {
                 lensLight.color = _lightColor;
@@ -487,7 +813,33 @@ namespace VirtualMuseum
             }
         }
 
-        // ------------------------------------------------------------------ Helpers
+        // ------------------------------------------------------------------
+        // Speech and coroutine control
+        // ------------------------------------------------------------------
+
+        void RunSpeech(string text, IEnumerator routine)
+        {
+            // Якщо вже звучить ця сама фраза — ігноруємо повторний виклик.
+            if (_speechInProgress &&
+                string.Equals(_activeSpeechText, text, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            // Інша репліка перериває попередню.
+            StopRoutine();
+
+            _activeSpeechText = text;
+            _speechInProgress = true;
+
+            _routine = StartCoroutine(routine);
+        }
+
+        void FinishSpeech()
+        {
+            _activeSpeechText = null;
+            _speechInProgress = false;
+        }
 
         void Run(IEnumerator routine)
         {
@@ -497,8 +849,16 @@ namespace VirtualMuseum
 
         void StopRoutine()
         {
-            if (_routine != null) StopCoroutine(_routine);
+            if (_routine != null)
+                StopCoroutine(_routine);
+
             _routine = null;
+
+            // Зупиняємо поточний аудіозапис/ефект на AudioSource.
+            if (voice)
+                voice.Stop();
+
+            FinishSpeech();
         }
 
         void StopMoving()
@@ -508,14 +868,18 @@ namespace VirtualMuseum
                 agent.isStopped = true;
                 agent.ResetPath();
             }
+
             animator.SetBool(FlyingId, false);
         }
 
         void ResetAnimatorFlags()
         {
-            if (!animator) return;
+            if (!animator)
+                return;
+
             animator.SetBool(TalkingId, false);
             animator.SetBool(ListeningId, false);
+
             animator.ResetTrigger(WaveId);
             animator.ResetTrigger(PointId);
             animator.ResetTrigger(ConfusedId);
@@ -523,12 +887,17 @@ namespace VirtualMuseum
 
         void SetState(GuideState s)
         {
-            if (State == s) return;
+            if (State == s)
+                return;
+
             State = s;
             StateChanged?.Invoke(s);
         }
 
-        /// <summary>Без явної цілі гід постійно повертається обличчям до користувача.</summary>
+        // ------------------------------------------------------------------
+        // Look control
+        // ------------------------------------------------------------------
+
         void LookAtUser()
         {
             _lookTarget = null;
@@ -543,23 +912,53 @@ namespace VirtualMuseum
 
         float FacingError()
         {
-            if (!_lookTarget.HasValue) return 0f;
+            if (!_lookTarget.HasValue)
+                return 0f;
+
             Vector3 dir = _lookTarget.Value - transform.position;
             dir.y = 0f;
-            if (dir.sqrMagnitude < 1e-3f) return 0f;
-            Quaternion q = Quaternion.LookRotation(dir.normalized) * Quaternion.Euler(0f, _lookYawOffset, 0f);
+
+            if (dir.sqrMagnitude < 1e-3f)
+                return 0f;
+
+            Quaternion q =
+                Quaternion.LookRotation(dir.normalized) *
+                Quaternion.Euler(0f, _lookYawOffset, 0f);
+
             return Quaternion.Angle(transform.rotation, q);
         }
 
         Vector3? UserPosition()
         {
-            if (!_cam) _cam = Camera.main;
-            return _cam ? _cam.transform.position : (Vector3?)null;
+            if (!_cam)
+                _cam = Camera.main;
+
+            return _cam
+                ? _cam.transform.position
+                : (Vector3?)null;
         }
 
+        // ------------------------------------------------------------------
+        // Audio
+        // ------------------------------------------------------------------
+
+        // Голосові репліки: перед запуском зупиняємо попередній звук.
+        void PlayVoice(AudioClip clip, float volume = 1f)
+        {
+            if (!clip || !voice)
+                return;
+
+            voice.Stop();
+            voice.pitch = 1f;
+            voice.PlayOneShot(clip, volume);
+        }
+
+        // Короткі звукові ефекти: залишаємо окремим методом.
         void Play(AudioClip clip, float volume, float pitch = 1f)
         {
-            if (!clip || !voice) return;
+            if (!clip || !voice)
+                return;
+
             voice.pitch = pitch;
             voice.PlayOneShot(clip, volume);
         }
@@ -568,6 +967,7 @@ namespace VirtualMuseum
         {
             a.y = 0f;
             b.y = 0f;
+
             return Vector3.Distance(a, b);
         }
     }

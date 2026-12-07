@@ -404,7 +404,7 @@ MonoBehaviour:
   m_spriteAsset: {fileID: 0}
   m_tintAllSprites: 0
   m_StyleSheet: {fileID: 0}
-  m_TextStyleHashCode: 0
+  m_TextStyleHashCode: -1183493901
   m_overrideHtmlColors: 0
   m_faceColor:
     serializedVersion: 2
@@ -908,9 +908,10 @@ MonoBehaviour:
   - {fileID: 2610364485176541533}
   - {fileID: 3354071732944353251}
   lensLight: {fileID: 3283764776622495529}
-  greetClip: {fileID: 8300000, guid: b103ab251ff33ce4e99cf376ba768e0e, type: 3}
+  greetClip: {fileID: 8300000, guid: 8449fb4b7c5fea1468d56f927951b67c, type: 3}
   pointClip: {fileID: 8300000, guid: f6afda190b93ba049a15b326df03b959, type: 3}
   listenClip: {fileID: 8300000, guid: 821d14df25d26e143b7944843a83191a, type: 3}
+  helpClip: {fileID: 8300000, guid: 7cccadc5e4ac06947949e810435c5af2, type: 3}
   confusedClip: {fileID: 8300000, guid: 1b19af0ba5a93b74cab1c431bd9a898a, type: 3}
   chirpClips:
   - {fileID: 8300000, guid: 1e3a420d6d59ab046a0465d500901ff3, type: 3}
