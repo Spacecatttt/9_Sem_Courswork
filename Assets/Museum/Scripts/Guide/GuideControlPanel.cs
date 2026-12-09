@@ -11,12 +11,14 @@ namespace VirtualMuseum
         public MuseumGuide guide;
         public Button greetButton;
         public Button talkButton;
+        public AudioClip talkClip;
         public Button listenButton;
         public Button pointButton;
         public Button confusedButton;
         public Button tourButton;
         public Button homeButton;
         public Button stopButton;
+        public Button voiceButton;
 
         [TextArea(2, 5)]
         public string talkDemoText = "Наш музей має дві зали: Залу мистецтва з живописом і скульптурою та Лицарську залу зі зброєю й обладунками.";
@@ -26,13 +28,19 @@ namespace VirtualMuseum
         void Awake()
         {
             Bind(greetButton, () => G.Greet());
-            Bind(talkButton, () => G.Say(talkDemoText));
+            Bind(talkButton, () => G.Say(talkDemoText, talkClip));
             Bind(listenButton, () => G.SetListening(G.State != GuideState.Listening));
             Bind(pointButton, () => G.PointAtNearest());
             Bind(confusedButton, () => G.ShowConfused());
             Bind(tourButton, NextExhibit);
             Bind(homeButton, () => G.GoHome());
             Bind(stopButton, () => G.StopAll());
+            if (voiceButton)
+                voiceButton.onClick.AddListener(() =>
+                {
+                    var voice = Voice.VoiceCommandController.Instance;
+                    if (voice) voice.ToggleListening();
+                });
         }
 
         MuseumGuide G => guide ? guide : MuseumGuide.Instance;

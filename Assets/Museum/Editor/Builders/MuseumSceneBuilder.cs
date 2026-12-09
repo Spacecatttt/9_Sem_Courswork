@@ -117,6 +117,10 @@ namespace VirtualMuseum.EditorTools
             BuildLobbyUI(ui, guide);
             systems.GetComponent<GuideDebugInput>().guide = guide;
             systems.GetComponent<GuideDebugInput>().panel = UnityEngine.Object.FindAnyObjectByType<GuideControlPanel>();
+            var voice = systems.GetComponent<Voice.VoiceCommandController>();
+            voice.guide = guide;
+            voice.statusText = _voiceStatusText;
+            voice.idleStatus = VoiceIdleStatus;
 
             Log("7/9 Освітлення, постобробка, камера…");
             BuildLighting();
@@ -291,6 +295,37 @@ namespace VirtualMuseum.EditorTools
 
         // ------------------------------------------------------------------ systems
 
+        /// <summary>Офлайн-розпізнавання української мови: Whisper + запис мікрофона з VAD + контролер команд.</summary>
+        static void AddVoiceRecognition(GameObject go)
+        {
+            var whisper = go.AddComponent<Whisper.WhisperManager>();
+            whisper.ModelPath = WhisperModelDownloader.ModelRelativePath;
+            whisper.IsModelPathInStreamingAssets = true;
+            whisper.language = "uk";
+            whisper.translateToEnglish = false;
+            whisper.noContext = true;
+            whisper.singleSegment = true;
+            // команди короткі: вікно енкодера ~10 с замість стандартних 30 с - у рази швидше на CPU
+            whisper.audioCtx = 512;
+            var so = new SerializedObject(whisper);
+            so.FindProperty("initOnAwake").boolValue = false; // модель вантажить VoiceCommandController, якщо файл є
+            so.ApplyModifiedPropertiesWithoutUndo();
+
+            var mic = go.AddComponent<Whisper.Utils.MicrophoneRecord>();
+            mic.maxLengthSec = 15;
+            mic.loop = false;
+            mic.frequency = 16000;
+            mic.echo = false;
+            mic.useVad = true;
+            mic.vadStop = true;
+            mic.vadStopTime = 1.2f;
+            mic.dropVadPart = true;
+
+            var voice = go.AddComponent<Voice.VoiceCommandController>();
+            voice.whisper = whisper;
+            voice.microphone = mic;
+        }
+
         static GameObject BuildSystems()
         {
             var go = new GameObject("MuseumSystems");
@@ -307,6 +342,7 @@ namespace VirtualMuseum.EditorTools
             audio.returnHome = A.GetValueOrDefault("ui_return");
 
             go.AddComponent<GuideDebugInput>();
+            AddVoiceRecognition(go);
 
             var ambientClip = AssetDatabase.LoadAssetAtPath<AudioClip>(AmbientClipPath);
             if (ambientClip)

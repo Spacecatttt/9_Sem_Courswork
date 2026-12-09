@@ -41,4 +41,4 @@ MonoBehaviour:
   - armor
   - armour
   previewImage: {fileID: 2800000, guid: cd39474a9d7459349a8625e955920ac2, type: 3}
-  narrationClip: {fileID: 0}
+  narrationClip: {fileID: 8300000, guid: 0694d6ce5582d724da2a855a7312267f, type: 3}

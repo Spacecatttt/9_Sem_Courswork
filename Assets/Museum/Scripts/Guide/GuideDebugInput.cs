@@ -20,11 +20,13 @@ namespace VirtualMuseum
         {
             var kb = Keyboard.current;
             if (kb == null) return;
+            var voice = Voice.VoiceCommandController.Instance;
+            if (voice && voice.IsTextInputOpen) return;
             var g = guide ? guide : MuseumGuide.Instance;
             if (!g) return;
 
             if (kb.digit1Key.wasPressedThisFrame) g.Greet();
-            if (kb.digit2Key.wasPressedThisFrame) g.Say(panel ? panel.talkDemoText : "Тестова репліка гіда.");
+            if (kb.digit2Key.wasPressedThisFrame) g.Say(panel ? panel.talkDemoText : "Тестова репліка гіда.", panel ? panel.talkClip : null);
             if (kb.digit3Key.wasPressedThisFrame) g.SetListening(g.State != GuideState.Listening);
             if (kb.digit4Key.wasPressedThisFrame) g.PointAtNearest();
             if (kb.digit5Key.wasPressedThisFrame) g.ShowConfused();

@@ -37,4 +37,4 @@ MonoBehaviour:
   - "\u0432\u0430\u043D \u0433\u043E\u0433\u0430"
   - starry night
   previewImage: {fileID: 2800000, guid: fc03e739982e0024ba1efeb3e3380fb4, type: 3}
-  narrationClip: {fileID: 0}
+  narrationClip: {fileID: 8300000, guid: 2c99c88bc47671e4194c6318561ece40, type: 3}

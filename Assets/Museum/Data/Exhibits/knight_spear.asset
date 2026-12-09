@@ -36,4 +36,4 @@ MonoBehaviour:
   - "\u0434\u0440\u0435\u0432\u043A\u043E"
   - spear
   previewImage: {fileID: 2800000, guid: b1760fa5e3270014797fe42a39a3e1c7, type: 3}
-  narrationClip: {fileID: 0}
+  narrationClip: {fileID: 8300000, guid: 09ff0a28afc5ead46a77b8b74d18041f, type: 3}

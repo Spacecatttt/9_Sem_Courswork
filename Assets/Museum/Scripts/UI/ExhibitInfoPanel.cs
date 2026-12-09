@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Text;
 using TMPro;
 using UnityEngine;
@@ -26,6 +27,7 @@ namespace VirtualMuseum
         public AspectRatioFitter previewFitter;
         public Button moreButton;
         public Button guideButton;
+        public Button teleportButton;
         public Button closeButton;
         public TMP_Text moreButtonLabel;
 
@@ -47,6 +49,7 @@ namespace VirtualMuseum
         bool _visible;
         float _vis;
         float _openDistance;
+        bool _repositioning; // після телепорту, доки панель не переставлено, автозакриття вимкнене
         Camera _cam;
 
         public Exhibit Current => _current;
@@ -57,6 +60,7 @@ namespace VirtualMuseum
             Instance = this;
             if (moreButton) moreButton.onClick.AddListener(ToggleMore);
             if (guideButton) guideButton.onClick.AddListener(AskGuide);
+            if (teleportButton) teleportButton.onClick.AddListener(GoToExhibit);
             if (closeButton) closeButton.onClick.AddListener(Close);
             ApplyVisibility(0f);
         }
@@ -65,12 +69,14 @@ namespace VirtualMuseum
         {
             Exhibit.AnySelected += Show;
             Exhibit.AnyDeselected += OnDeselected;
+            UserTeleport.Teleported += OnUserTeleported;
         }
 
         void OnDisable()
         {
             Exhibit.AnySelected -= Show;
             Exhibit.AnyDeselected -= OnDeselected;
+            UserTeleport.Teleported -= OnUserTeleported;
         }
 
         void OnDestroy()
@@ -117,6 +123,29 @@ namespace VirtualMuseum
             if (_current && MuseumGuide.Instance) MuseumGuide.Instance.Narrate(_current);
         }
 
+        void GoToExhibit()
+        {
+            FeedbackAudio.Button(transform.position);
+            if (_current) UserTeleport.ToExhibit(_current);
+        }
+
+        void OnUserTeleported(Exhibit exhibit)
+        {
+            if (!_visible || !_current) return;
+            _repositioning = true;
+            StartCoroutine(ReplaceAfterTeleport());
+        }
+
+        /// <summary>Телепорт виконується в наступних кадрах — потім ставимо панель перед користувачем на новому місці.</summary>
+        IEnumerator ReplaceAfterTeleport()
+        {
+            for (int i = 0; i < 3; i++) yield return null;
+            _repositioning = false;
+            if (!_visible || !_current) yield break;
+            Place(true);
+            _openDistance = _cam ? Vector3.Distance(_cam.transform.position, transform.position) : 0f;
+        }
+
         void Close()
         {
             FeedbackAudio.Button(transform.position);
@@ -159,6 +188,7 @@ namespace VirtualMuseum
             }
 
             if (moreButtonLabel) moreButtonLabel.text = _expanded ? "Коротко" : "Детальніше";
+            if (teleportButton) teleportButton.interactable = UserTeleport.CanTeleportTo(_current);
 
             if (previewImage)
             {
@@ -217,7 +247,7 @@ namespace VirtualMuseum
             if (_visible && _current)
             {
                 FaceUser(Time.deltaTime * 2.5f);
-                if (autoCloseDistance > 0f && _cam &&
+                if (autoCloseDistance > 0f && _cam && !_repositioning &&
                     Vector3.Distance(_cam.transform.position, transform.position) > Mathf.Max(autoCloseDistance, _openDistance + 3f))
                 {
                     _current.Deselect();
