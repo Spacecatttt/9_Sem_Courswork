@@ -86,7 +86,13 @@ namespace VirtualMuseum
         public Color listenColor = new Color(0.3f, 1f, 0.45f);
         public Color pointColor = new Color(1f, 0.95f, 0.75f);
         public Color confusedColor = new Color(1f, 0.6f, 0.12f);
-        public float emissionIntensity = 2.2f;
+        [Header("Яскравість індикатора")]
+        [Range(0f, 3f)]
+        public float emissionIntensity = 0.8f;
+
+        [Header("Освітлення лінзи")]
+        [Range(0f, 3f)]
+        public float lensLightIntensity = 2.2f;
 
         public GuideState State { get; private set; } = GuideState.Idle;
         public Exhibit PresentedExhibit { get; private set; }
@@ -791,7 +797,12 @@ namespace VirtualMuseum
             else
                 pulse = 0.85f + 0.15f * Mathf.Sin(Time.time * 2f);
 
-            float intensity = emissionIntensity * (pulse + _lightFlicker * 0.8f);
+            float pulseIntensity = pulse + _lightFlicker * 0.8f;
+
+            float intensity = emissionIntensity * pulseIntensity;
+            float lightIntensity = lensLightIntensity * pulseIntensity;
+
+            lensLight.intensity = 0.35f * lightIntensity;
 
             if (lightRenderers != null)
             {

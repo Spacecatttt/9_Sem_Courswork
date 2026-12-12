@@ -51,6 +51,10 @@ namespace VirtualMuseum.Voice
             "Голосове розпізнавання недоступне.";
         [TextArea(1, 3)] public string noExhibitText = "Спершу виберіть експонат — або назвіть його.";
         [TextArea(1, 3)] public string idleStatus = "Голос: кнопка X лівого контролера або V";
+        [Header("Озвучення голосових відповідей")]
+            public AudioClip helpClip;
+            public AudioClip statisticsClip;
+            public AudioClip noExhibitClip;
 
         public bool IsListening { get; private set; }
         public VoiceCommand LastCommand { get; private set; }
@@ -265,10 +269,10 @@ namespace VirtualMuseum.Voice
                     g.Greet();
                     break;
                 case VoiceIntent.Help:
-                    g.Say(helpText);
+                    g.Say(helpText, helpClip);
                     break;
                 case VoiceIntent.Statistics:
-                    if (reg) g.Say(reg.BuildStatisticsText(false));
+                    if (reg) g.Say(reg.BuildStatisticsText(false),statisticsClip);
                     break;
                 case VoiceIntent.Oldest:
                     if (reg && reg.Oldest) ShowExhibit(reg.FindById(reg.Oldest.id));
@@ -282,7 +286,7 @@ namespace VirtualMuseum.Voice
                 case VoiceIntent.TeleportToExhibit:
                 {
                     var target = cmd.exhibit && reg ? reg.FindById(cmd.exhibit.id) : focused;
-                    if (!target) { g.Say(noExhibitText); break; }
+                    if (!target) { g.Say(noExhibitText, noExhibitClip); break; }
                     if (Exhibit.Current != target) ShowExhibit(target);
                     if (!UserTeleport.ToExhibit(target)) g.ShowConfused("Не вдалося перемістити вас до експоната.");
                     break;
@@ -290,7 +294,7 @@ namespace VirtualMuseum.Voice
                 case VoiceIntent.CurrentExhibit:
                 case VoiceIntent.Repeat:
                     if (focused) g.Narrate(focused);
-                    else g.Say(noExhibitText);
+                    else g.Say(noExhibitText, noExhibitClip);
                     break;
                 case VoiceIntent.NextExhibit:
                     ShowExhibit(Step(focused, +1));
@@ -302,7 +306,7 @@ namespace VirtualMuseum.Voice
                     var panel = ExhibitInfoPanel.Instance;
                     if (panel && panel.IsVisible && panel.moreButton) panel.moreButton.onClick.Invoke();
                     else if (focused) ShowExhibit(focused);
-                    else g.Say(noExhibitText);
+                    else g.Say(noExhibitText, noExhibitClip);
                     break;
                 case VoiceIntent.ClosePanel:
                     if (Exhibit.Current) Exhibit.Current.Deselect();
